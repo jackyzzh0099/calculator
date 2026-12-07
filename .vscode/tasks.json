@@ -1,0 +1,37 @@
+{
+    "tasks": [
+        {
+            "type": "shell",
+            "label": "C/C++: gcc 生成活动文件",
+            "command": "bash",
+            "args": [
+                "-c",
+                "cd \"${fileDirname}\" && if [ -f Makefile ]; then make; else gcc -fdiagnostics-color=always -g \"${file}\" -o \"${fileDirname}/${fileBasenameNoExtension}\" -lm; fi"
+            ],
+            "options": {
+                "cwd": "${fileDirname}"
+            },
+            "problemMatcher": [
+                "$gcc"
+            ],
+            "group": {
+                "kind": "build",
+                "isDefault": true
+            },
+            "detail": "当前目录有 Makefile 时用 make（支持多文件工程），否则只编译当前文件。"
+        },
+        {
+            "type": "shell",
+            "label": "calculator: make run",
+            "command": "make -s run",
+            "options": {
+                "cwd": "${workspaceFolder}/calculator"
+            },
+            "problemMatcher": [
+                "$gcc"
+            ],
+            "detail": "构建并运行 calculator（main.c + command.c）。"
+        }
+    ],
+    "version": "2.0.0"
+}

@@ -1,0 +1,12 @@
+{
+    "C_Cpp.errorSquiggles": "enabled",
+
+    // Code Runner 默认只编译「当前文件」，多文件工程会链接失败。
+    // 这里改为：所在目录有 Makefile 就 make（可编译多个 .c），否则退回单文件编译。
+    // 另外必须 runInTerminal=true，否则程序在「输出」面板运行，stdin 读不到输入。
+    "code-runner.runInTerminal": true,
+    "code-runner.saveFileBeforeRun": true,
+    "code-runner.executorMap": {
+        "c": "cd $dirWithoutTrailingSlash && if [ -f Makefile ]; then make -s && ./main; else gcc -std=c11 -Wall -Wextra -Wpedantic \"$fileName\" -o \"$fileNameWithoutExt\" -lm && \"./$fileNameWithoutExt\"; fi"
+    }
+}
