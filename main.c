@@ -1,8 +1,11 @@
 #include <stdio.h>
-#include <stdlib.h>     // 仅用于 strtod()，main 不直接管理任何动态内存
+#include <stdlib.h>     // 使用 strtod() 和 free()
 #include <ctype.h>
 #include <errno.h>
 #include <math.h>
+
+#include <fcntl.h>      // 使用 open()、O_RDONLY
+#include <unistd.h>     // 使用 read()、write()、close() 和 STDOUT_FILENO ……
 
 #include "command.h"
 
@@ -20,6 +23,10 @@ typedef struct{
 #define ERR_OVERFLOW                 5   // 计算结果溢出（非有限值）
 #define EXIT_TRAILING_CHARACTERS     6   // 表达式末尾存在无法解析的字符
 #define EXIT_COMMAND_READ_FAILED     7   // 创建命令对象或读取输入失败
+#define TOO_MUCH_ARGV                8   // 输入参数大于两个
+#define OPEN_FILE_FAIL               9   // 打开文件错误
+#define FILE_IS_TOO_LARGE            10  // 文件过大
+
 
 /* 错误码 → 提示信息 → 进程返回码 的映射表
  * 把“错误码代表什么”这一知识集中在一处，调用方只需按错误码查询，
@@ -37,6 +44,7 @@ static const ErrorInfo ERROR_TABLE[] = {
     { ERR_UNMATCHED_PARENTHESIS, "括号错误！请检查括号是否匹配。\n",                                ERR_UNMATCHED_PARENTHESIS },
     { ERR_DIVISION_BY_ZERO,      "除数不能为 0 ！\n",                                              ERR_DIVISION_BY_ZERO },
     { ERR_OVERFLOW,              "存在计算溢出！\n",                                               ERR_OVERFLOW },
+    { EXIT_TRAILING_CHARACTERS,  "表达式末尾存在无法解析的字符！\n",                                EXIT_TRAILING_CHARACTERS},
 };
 
 /* 按错误码查找错误信息，未找到时返回 NULL */
@@ -284,58 +292,118 @@ double parse_term(Parser *parser){
 
 
 
-int main(void){
-    Parser parser;
+// 用同一套解析器处理标准输入和文件中的一行表达式。
+static int evaluate_line(const char *expression, int line_number){
+    Parser parser = { .p = expression, .error = 0 };
+    double result = parse_expression(&parser);
 
-    // 创建 Command 对象，由它负责输入缓冲区的全部动态内存（main 不碰 malloc/free）
-    Command *cmd = command_create();
-    if(cmd == NULL){
-        fprintf(stderr, "Failed to read command.\n");
-        return EXIT_COMMAND_READ_FAILED;
-    }
-
-    // 读取输入：Command 模块自行扩容并维护字符串
-    int read_status = command_read_line(cmd);
-    if(read_status == COMMAND_ERR_NOMEM || read_status == COMMAND_ERR_INVALID_ARG){
-        fprintf(stderr, "Failed to read command.\n");
-        command_destroy(cmd);
-        return EXIT_COMMAND_READ_FAILED;
-    }
-    /* read_status == COMMAND_EOF 时，缓冲区中是一个空字符串，
-     * 与原程序一样交给解析器处理（会得到“计算单元解析失败”，退出码为 ERR_INVALID_FACTOR）；
-     * read_status == COMMAND_OK 时是正常读到的一行。 */
-
-    // Parser 只是借用 Command 内部字符串的地址，不拥有这块内存；
-    // 因此 cmd 必须在整个解析、计算过程中保持有效
-    parser.error = 0;
-    parser.p = command_get_data(cmd);
-
-    double result;
-    result = parse_expression(&parser);
+    // 跳过末尾空格，检查是否还有未解析的字符。
     while(isspace((unsigned char)*parser.p)){
-        parser.p ++;
+        parser.p++;
+    }
+    if(*parser.p != '\0'){
+        parser.error = EXIT_TRAILING_CHARACTERS;
     }
 
-    // 错误处理，并检查表达式是否被完全消费！（即检查是否有剩余无法处理的字符）
-    if(parser.error || *(parser.p) != '\0'){
-        fprintf(stderr, "错误：");
-        if(parser.error){
-            const ErrorInfo *info = find_error_info(parser.error);
-            if(info != NULL){
-                fprintf(stderr, "%s", info->message);
-                command_destroy(cmd);
-                return info->exit_status;
-            }
+    if(parser.error){
+        if(line_number > 0){
+            fprintf(stderr, "第 %d 行错误：", line_number);
         }
-        if(*(parser.p) != '\0'){
-            fprintf(stderr, "表达式末尾存在非法字符！\n");
-            command_destroy(cmd);
-            return EXIT_TRAILING_CHARACTERS;
+        else{
+            fprintf(stderr, "错误：");
         }
+        const ErrorInfo *info = find_error_info(parser.error);
+        if(info != NULL){
+            fprintf(stderr, "%s", info->message);
+            return info->exit_status;
+        }
+        fprintf(stderr, "表达式求值失败！\n");
+        return parser.error;
     }
 
     printf("%lf\n", result);
-    command_destroy(cmd);
+    return 0;
+}
 
+int main(int argc, char* argv[]){
+
+    if( argc > 2 ){
+        fprintf(stderr, "请输入至多一个文件名！\n");
+        return TOO_MUCH_ARGV;
+    }
+
+    // 标准读取输入（一行）：Command 模块自行扩容并维护字符串
+    if( argc == 1 ){
+        // 创建 Command 对象，由它负责标准输入缓冲区的动态内存。
+        Command *cmd = command_create();
+
+        if(cmd == NULL){
+            fprintf(stderr, "Failed to read command.\n");
+            return EXIT_COMMAND_READ_FAILED;
+        }
+        int read_status = command_read_line(cmd);
+        
+        if(read_status == COMMAND_ERR_NOMEM || read_status == COMMAND_ERR_INVALID_ARG){
+            fprintf(stderr, "Failed to read command.\n");
+            command_destroy(cmd);
+            return EXIT_COMMAND_READ_FAILED;
+        }
+        /* read_status == COMMAND_EOF 时，缓冲区中是一个空字符串，
+        * 与原程序一样交给解析器处理（会得到“计算单元解析失败”，退出码为 ERR_INVALID_FACTOR）；
+        * read_status == COMMAND_OK 时是正常读到的一行。 */
+
+        int exit_status = evaluate_line(command_get_data(cmd), 0);
+        command_destroy(cmd);
+        return exit_status;
+    }
+
+    if( argc == 2 ){
+        int lines = file_lines(argv[1]);
+        if(lines == -1){
+            fprintf(stderr, "打开或读取文件失败！\n");
+            return OPEN_FILE_FAIL;
+        }
+        if(lines == 0){
+            return 0;
+        }
+
+        char *cmd[lines];
+
+        int parse_state = parse_file(argv[1], lines, &cmd);
+        
+        switch(parse_state){
+            case COMMAND_MALLOC_FAIL:
+                fprintf(stderr, "Malloc 失败！\n");
+                return COMMAND_MALLOC_FAIL;
+            case COMMAND_REALLOC_FAIL:
+                fprintf(stderr, "Realloc 失败！\n");
+                return COMMAND_REALLOC_FAIL;
+            case FILE_IS_TOO_LARGE:
+                fprintf(stderr, "文件过大！\n");
+                return FILE_IS_TOO_LARGE;
+            case COMMAND_ERR_INVALID_ARG:
+                fprintf(stderr, "文件实际行数与预期不符！\n");
+                return EXIT_COMMAND_READ_FAILED;
+            case -1:
+                fprintf(stderr, "打开或读取文件失败！\n");
+                return -1;
+        };
+        
+        int exit_status = 0;
+        for(int i = 0; i < lines; i++){
+            const char *expression = cmd[i];
+            while(isspace((unsigned char)*expression)){
+                expression++;
+            }
+            if(*expression != '\0'){
+                int line_status = evaluate_line(expression, i + 1);
+                if(exit_status == 0){
+                    exit_status = line_status;
+                }
+            }
+            free(cmd[i]);
+        }
+        return exit_status;
+    }
     return 0;
 }

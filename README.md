@@ -1,6 +1,6 @@
-# Calculator v1.1
+# Calculator v2
 
-A command-line calculator written in C11. It reads one arithmetic expression from standard input, evaluates it using `double` precision, and prints the result with six digits after the decimal point. It exits after processing the first line.
+A command-line calculator written in C11. It evaluates arithmetic expressions using `double` precision and prints each result with six digits after the decimal point. It accepts a single expression from standard input or a text file with one expression per line.
 
 ## Build and run
 
@@ -11,7 +11,7 @@ make
 ./main
 ```
 
-Type an expression and press Enter. You can also use `make run` to build and launch the calculator, or `make clean` to remove the executable and object files.
+Type an expression and press Enter. With no filename, the calculator processes only the first line of standard input. You can also use `make run` to build and launch the calculator, or `make clean` to remove the executable and object files.
 
 To pass an expression from a shell script, pipe it directly to the executable:
 
@@ -19,6 +19,19 @@ To pass an expression from a shell script, pipe it directly to the executable:
 printf '%s\n' '2(3 + 4) - 1e-1' | ./main
 # 13.900000
 ```
+
+### Evaluate a file
+
+Pass one filename to evaluate its expressions in order:
+
+```sh
+./main cmd_test.txt
+# 2.000000
+# 4.000000
+# 1.000000
+```
+
+Empty and whitespace-only lines are skipped. If an expression fails, the calculator reports its line number and continues with the remaining lines. It exits with the first expression error's code, or `0` if none failed.
 
 ## Supported expressions
 
@@ -42,29 +55,35 @@ Results are written to standard output; error messages are written to standard e
 
 | Code | Meaning |
 | --- | --- |
-| `0` | Evaluation succeeded. |
+| `0` | Evaluation succeeded, or the input file contained no expressions. |
 | `1` | Invalid number, non-finite value, or numeric literal outside the `double` range. |
-| `2` | Missing or unrecognized operand, including blank input or end-of-file before any input. |
+| `2` | Missing or unrecognized operand, including blank standard input or end-of-file before any standard input. |
 | `3` | A parsed parenthesized expression is missing its closing `)`. |
 | `4` | Division by zero. |
 | `5` | The computed value is not finite, such as after arithmetic overflow. |
-| `6` | Unexpected trailing characters after an otherwise valid expression, such as an extra `)`. |
-| `7` | The input buffer could not be created or grown, or the input object was invalid. |
+| `6` | The parser left unexpected characters unconsumed, such as an extra `)`. |
+| `7` | Standard-input setup or reading failed, or the file's line count did not match the count from the initial read. |
+| `8` | More than one filename was supplied. |
+| `9` | The file could not be opened or read while counting lines. |
+| `10` | The file buffer could not grow further because of its size. |
+| `252` | File-mode buffer reallocation failed. |
+| `253` | File-mode memory allocation failed. |
+| `255` | The file could not be opened or read after counting its lines. |
 
 ## Source files
 
 | File | Role |
 | --- | --- |
 | [main.c](main.c) | Program entry point, recursive-descent parser, evaluator, and error reporting. |
-| [command.c](command.c), [command.h](command.h) | Input module that owns and grows the line buffer as needed. The parser borrows a read-only pointer to the buffer. |
+| [command.c](command.c), [command.h](command.h) | Input module: manages the standard-input buffer and reads text files into individual lines. |
 | [Makefile](Makefile) | Builds `main` from `main.c` and `command.c`. |
-| [calculator.c](calculator.c) | Earlier standalone implementation with its own `main` function. It is not part of the v1.1 build. |
+| [cmd_test.txt](cmd_test.txt) | Example input file for batch evaluation. |
 
 ---
 
-# 计算器 v1.1
+# 计算器 v2
 
-一个用 C11 编写的命令行计算器。它从标准输入读取一条算术表达式，使用 `double` 精度求值，并输出保留小数点后六位的结果。处理完第一行后，程序即退出。
+一个用 C11 编写的命令行计算器。它使用 `double` 精度计算算术表达式，结果保留小数点后六位。既可以从标准输入读取一条表达式，也可以按行计算文本文件中的多条表达式。
 
 ## 构建与运行
 
@@ -75,7 +94,7 @@ make
 ./main
 ```
 
-输入表达式后按回车。也可以用 `make run` 构建并启动计算器，或用 `make clean` 删除可执行文件和目标文件。
+输入表达式后按回车。不传文件名时，程序只处理标准输入的第一行。也可以用 `make run` 构建并启动计算器，或用 `make clean` 删除可执行文件和目标文件。
 
 在 Shell 脚本中，可以通过管道将表达式直接传给可执行文件：
 
@@ -83,6 +102,19 @@ make
 printf '%s\n' '2(3 + 4) - 1e-1' | ./main
 # 13.900000
 ```
+
+### 按行计算文件
+
+传入一个文本文件名，每行写一条表达式，程序按顺序输出结果：
+
+```sh
+./main cmd_test.txt
+# 2.000000
+# 4.000000
+# 1.000000
+```
+
+空行和仅含空白字符的行会被跳过。某行求值失败时，程序会报告行号并继续计算后续行。最终返回第一个表达式错误的退出码；如果没有错误，则返回 `0`。
 
 ## 支持的表达式
 
@@ -106,20 +138,26 @@ printf '%s\n' '2(3 + 4) - 1e-1' | ./main
 
 | 退出码 | 含义 |
 | --- | --- |
-| `0` | 求值成功。 |
+| `0` | 求值成功，或输入文件中没有表达式。 |
 | `1` | 数字无效、数值非有限，或数字字面量超出 `double` 的范围。 |
-| `2` | 缺少操作数或无法识别操作数，包括输入为空或尚未读到任何内容就遇到文件结束。 |
+| `2` | 缺少操作数或无法识别操作数，包括标准输入为空行，或尚未读到任何标准输入就遇到结束。 |
 | `3` | 已解析的括号内表达式缺少配对的右括号 `)`。 |
 | `4` | 除数为零。 |
 | `5` | 计算结果为非有限值，例如算术运算溢出。 |
-| `6` | 原本有效的表达式后存在意外字符，例如多余的右括号 `)`。 |
-| `7` | 无法创建或扩展输入缓冲区，或输入对象无效。 |
+| `6` | 存在未被解析器处理的字符，例如多余的右括号 `)`。 |
+| `7` | 标准输入初始化或读取失败，或文件实际行数与首次读取时统计的行数不符。 |
+| `8` | 传入了多于一个文件名。 |
+| `9` | 统计行数时无法打开或读取文件。 |
+| `10` | 文件过大，缓冲区无法继续扩容。 |
+| `252` | 文件模式下缓冲区扩容失败。 |
+| `253` | 文件模式下内存分配失败。 |
+| `255` | 统计行数后，无法再次打开或读取文件。 |
 
 ## 源文件
 
 | 文件 | 用途 |
 | --- | --- |
 | [main.c](main.c) | 程序入口、递归下降解析、表达式求值和错误报告。 |
-| [command.c](command.c)、[command.h](command.h) | 输入模块，负责管理输入行的缓冲区并按需扩容。解析器只借用缓冲区的只读指针。 |
+| [command.c](command.c)、[command.h](command.h) | 输入模块，管理标准输入缓冲区，并读取文本文件、逐行拆分。 |
 | [Makefile](Makefile) | 将 `main.c` 和 `command.c` 构建为 `main`。 |
-| [calculator.c](calculator.c) | 早期的单文件实现，自带 `main` 函数，不参与 v1.1 的构建。 |
+| [cmd_test.txt](cmd_test.txt) | 用于批量求值的示例输入文件。 |
